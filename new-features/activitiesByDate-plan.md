@@ -9,10 +9,12 @@ on a date selected with `--date`:
 gc-personal activity-download-bydate --date 2026-08-24
 ```
 
-Implementation status: P1 is complete (command registration, argument validation,
-and shared-session routing). P2-P4 remain pending. Until discovery and ZIP saving
-are implemented, valid invocations authenticate and then fail explicitly with an
-unavailable-operation error; no activity requests or output files are produced.
+Implementation status: P1 and P2 are complete (command registration, argument
+validation, shared-session routing, and internal date-filtered ID discovery).
+P3-P4 remain pending. Until CLI integration and ZIP saving are implemented,
+valid CLI invocations authenticate and then fail explicitly with an
+unavailable-operation error; no activity requests or ZIP files are produced
+by the command yet.
 
 The user request is the feature specification. Additional behavior below is
 proposed explicitly so implementation does not need to invent defaults.
@@ -96,25 +98,40 @@ P1 validation:
 - Ruff passes for the changed Python files. Pyright passes for the changed
   application modules; the repository-wide check reports 4 existing Windows
   `termios` / `tty` diagnostics in the unchanged `interactive.py`.
-- No pagination or ZIP-saving workflow has been implemented.
+- At the end of P1, no pagination or ZIP-saving workflow had been implemented.
 
 ### P2: Discover every matching activity
 
 Requirements: REQ-002, REQ-003, REQ-005.
 
-- [ ] T004 [Plan:P2] In `src/garmin_personal_api/downloads.py`, add an internal, typed discovery helper using the existing client. Request `start_date=date` and `end_date=date`, a fixed internal page size of 20, and an initial offset of zero. Do not send activity-type filters.
-- [ ] T005 [Plan:P2] Normalize supported search payloads strictly: accept a list, or an object containing a list under `activities` or `activityList`. Reject unexpected shapes, non-object records, and missing or invalid IDs with `GarminPersonalApiError`; never treat malformed data as an empty successful result.
-- [ ] T006 [Plan:P2] Advance the offset by the raw record count and continue until an empty page, including after a short nonempty page. Normalize positive integer IDs, deduplicate across pages, and preserve first-seen order. A nonempty page containing no new IDs must raise an explicit pagination/no-progress error rather than loop forever or report complete success.
+- [x] T004 [Plan:P2] In `src/garmin_personal_api/downloads.py`, add an internal, typed discovery helper using the existing client. Request `start_date=date` and `end_date=date`, a fixed internal page size of 20, and an initial offset of zero. Do not send activity-type filters.
+- [x] T005 [Plan:P2] Normalize supported search payloads strictly: accept a list, or an object containing a list under `activities` or `activityList`. Reject unexpected shapes, non-object records, and missing or invalid IDs with `GarminPersonalApiError`; never treat malformed data as an empty successful result.
+- [x] T006 [Plan:P2] Advance the offset by the raw record count and continue until an empty page, including after a short nonempty page. Normalize positive integer IDs, deduplicate across pages, and preserve first-seen order. A nonempty page containing no new IDs must raise an explicit pagination/no-progress error rather than loop forever or report complete success.
 
 Discover and validate the full ID list before downloading. This keeps malformed
 later pages from causing an apparently complete partial download. Retain IDs,
 not ZIP payloads, in memory.
 
-Before implementation is finalized, confirm the endpoint's inclusive same-day
-filtering and offset behavior against its documented contract. Existing code
-forwards both filters but does not prove timezone or boundary semantics. If the
-API differs, adjust the discovery query to its documented day boundaries rather
-than guessing from optional timestamp fields.
+The [official Personal API Swagger documentation](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/)
+confirms that `start` is a zero-based offset, `startDate` / `endDate` are inclusive
+and based on each activity's local start time, and an empty array means no more
+matching results. The helper uses both date filters without timezone conversion.
+
+P2 validation includes complete 45-ID discovery, exact page-size multiples,
+short/overlapping pages, supported envelopes, malformed records/IDs, no-progress
+errors, and unchanged HTTP/network/JSON exceptions. IDs are normalized to
+positive decimal strings and returned in first-seen order.
+
+A read-only live check also passed for a representative day selected from the
+latest available activity: same-day inclusion, local-date filtering, offset
+behavior, and unique-ID discovery. No activity details, IDs, dates, or credentials
+were printed or saved, and no ZIP download was requested. Large multi-page
+coverage uses deterministic HTTP doubles rather than depending on account data.
+
+Verification: 50 discovery tests and 119 related client/CLI tests pass. Ruff and
+Pyright pass for the changed application code; Ruff also passes for the new
+tests. The test module follows the existing HTTP-double pattern and is excluded
+from the repository's normal Pyright scope, like the other test modules.
 
 ### P3: Save the ZIPs and report the outcome
 
@@ -192,4 +209,4 @@ repository's existing test tooling; this plan does not add a new test framework.
 | REQ-006 | P1, P3, P4 | Shared authenticated session and unchanged existing surfaces |
 
 All six requirements are covered by twelve implementation tasks. Proposed
-defaults are documented above; only P1 has been implemented.
+defaults are documented above; P1 and P2 have been implemented.

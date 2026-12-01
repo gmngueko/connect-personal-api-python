@@ -326,7 +326,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if download_by_date:
                         raise GarminPersonalApiError(
                             "activity-download-bydate is not yet available; "
-                            "activity discovery and ZIP saving are not implemented."
+                            "ZIP saving is not implemented."
                         )
                     result = _execute_command(client, args)
                     if download:
