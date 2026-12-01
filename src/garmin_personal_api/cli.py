@@ -46,7 +46,12 @@ from .constants import (
     DEFAULT_BEARER_TOKEN_CACHE_FILE,
     DEFAULT_TIMEOUT_SECONDS,
 )
-from .downloads import _discover_activity_ids, _download_activity_files, save_download
+from .downloads import (
+    _discover_activities,
+    _download_activity_files,
+    _load_device_csv,
+    save_download,
+)
 from .errors import GarminPersonalApiError
 from .interactive import (
     _route_logs_to_status,
@@ -128,10 +133,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=_download_directory,
         default=Path("."),
         metavar="DIR",
-        help="Output directory for activity-ID.zip files (default: current directory).",
+        help="Output directory for DEVICE_HH-MM-SS_TYPE_activity-ID.zip files (default: current).",
     )
     by_date_parser.add_argument(
         "--force", action="store_true", help="Replace existing activity ZIP files."
+    )
+    by_date_parser.add_argument(
+        "--device-csv", type=Path, metavar="PATH",
+        help="Optional key/name CSV mapping deviceVersionPk to a device filename prefix.",
     )
     return parser
 
@@ -278,6 +287,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     color = False if args.no_color else None
 
     try:
+        device_names = (
+            _load_device_csv(args.device_csv)
+            if download_by_date and args.device_csv is not None else None
+        )
         download = (
             not interactive
             and not refresh_only
@@ -332,13 +345,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                             raise GarminPersonalApiError(
                                 f"Output path is not a directory: {directory}"
                             )
-                        activity_ids = _discover_activity_ids(client, args.date)
-                        if not activity_ids:
+                        activities = _discover_activities(
+                            client, args.date, device_names=device_names
+                        )
+                        if not activities:
                             print(f"No activities found for {args.date}.", file=sys.stderr)
                             return 0
                         directory.mkdir(parents=True, exist_ok=True)
-                        for activity_id in activity_ids:
-                            destination = directory / f"activity-{activity_id}.zip"
+                        for activity in activities:
+                            destination = directory / activity.filename
                             try:
                                 destination.lstat()
                             except FileNotFoundError:
@@ -349,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     "Choose another directory or allow overwrite of files."
                                 )
                         for saved, size in _download_activity_files(
-                            client, activity_ids, directory, overwrite=args.force
+                            client, activities, directory, overwrite=args.force
                         ):
                             saved_downloads += 1
                             print(f"Saved {saved} ({size} bytes)", file=sys.stderr)

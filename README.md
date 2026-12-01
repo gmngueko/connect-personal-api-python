@@ -193,7 +193,8 @@ directory unless `-o PATH` is given, and doesn't replace an existing file
 unless you pass `--force`. Use `-o -` to write the ZIP bytes to stdout; the
 command refuses to write them to a terminal.
 
-`activity-download-bydate --date YYYY-MM-DD` downloads one `activity-ID.zip` per
+`activity-download-bydate --date YYYY-MM-DD` downloads one
+`DEVICE_HH-MM-SS_TYPE_activity-ID.zip` per
 activity whose local start date matches the required date. It follows all search
 pages and downloads each unique activity once, using the existing search and
 download endpoints rather than a new API endpoint.
@@ -201,13 +202,48 @@ download endpoints rather than a new API endpoint.
 ```shell
 gc-personal activity-download-bydate --date 2026-08-24
 gc-personal activity-download-bydate --date 2026-08-24 -o .\downloads --force
+gc-personal activity-download-bydate --date 2026-08-24 --device-csv .\device.csv -o .\downloads
 ```
+
+For example, `FR970_08-05-09_walking_activity-123.zip` uses the device name
+first, then the activity's `startTimeLocal` (24-hour clock), then
+`activityTypeDTO.typeKey`. Local time is never converted to UTC or the
+computer's timezone. Fractional seconds are truncated, not rounded.
+Missing or invalid local timestamps or activity types stop the batch before
+creating the directory or downloading any ZIP. Overlapping search pages must
+agree on each activity's metadata.
+
+The optional `--device-csv PATH` maps
+`metadataDTO.deviceMetaDataDTO.deviceVersionPk` to a device name:
+
+```csv
+key;name
+1021846;FR970
+1022202;edge840
+```
+
+Comma-separated `key,name` CSV is also supported, with optional UTF-8 BOM.
+Headers and values are trimmed; exactly the `key` and `name` columns are
+required (either order). Keys must be positive integers; leading zeros are
+ignored. Duplicate keys, malformed rows, empty values, or unsafe names are
+errors. Names and activity types preserve case and must begin with an ASCII
+letter or digit, followed only by ASCII letters, digits, `_`, or `-`.
+An explicitly supplied CSV is read once and validated before authentication.
+Unreadable or invalid CSV files fail rather than silently using defaults.
+
+Without a CSV or for an unmatched/missing device key, the device prefix is
+`device_`. A header-only CSV is valid. Missing summary metadata is resolved
+through at most one activity-details request per unique ID, shared by type
+and device resolution. Without a CSV, no details request is made solely for
+the device. Details-request failures remain errors, not device fallbacks.
 
 The output directory defaults to the current directory; `-o DIR` selects another
 directory and creates missing parents when activities are found. Existing ZIPs
 are errors unless `--force` is given. All destinations are checked before any ZIP
 is downloaded, and atomic writes also protect against collisions during a run.
 `-o -` is not supported. ZIP bytes are saved unchanged, without extraction.
+Old unprefixed or time-only-prefixed files are left untouched and can coexist
+with the new filenames. `--force` replaces only an exact new destination path.
 
 Progress and the final count go to stderr; stdout stays empty. No matches is a
 successful result with an explicit message and no directory creation. On failure,

@@ -1,7 +1,11 @@
 # Plan: prefix activity-by-date ZIPs with local time, activity type, and device
 
 Date: 2026-12-01  
-Status: planning only; no application changes.
+Status: implemented and validated.
+
+Contract clarification: inspection of representative activity JSON found
+`activityTypeDTO.typeKey`, not the originally requested `metadataDTO.typekey`.
+The user approved using `activityTypeDTO.typeKey` before implementation.
 
 ## Goal
 
@@ -18,7 +22,7 @@ The time component is exactly `HH-MM-SS_`, using a zero-padded 24-hour clock and
 activity's local start time, not its UTC time, download time, or laptop timezone.
 Keep the activity ID to distinguish activities starting in the same second.
 Append the activity-type prefix immediately after the time prefix, using the
-activity JSON's exact `metadataDTO.typekey` field (for example `walking_`).
+activity JSON's exact `activityTypeDTO.typeKey` field (for example `walking_`).
 Place the device prefix first, followed by the time and activity type.
 The complete filename contract is `DEVICE_HH-MM-SS_TYPE_activity-ID.zip`.
 The device prefix defaults to
@@ -39,7 +43,7 @@ This plan and the original date-download plan are both saved under `new-features
 | REQ-003 | Use exactly the same computed filename for collision preflight, saving, and reporting. |
 | REQ-004 | Preserve original ZIP bytes, overwrite/race protections, error handling, and all unrelated commands. |
 | REQ-005 | Document the naming change, existing-file implications, and invalid-timestamp behavior. |
-| REQ-006 | Include the activity type from `metadataDTO.typekey` after the time prefix, with safe filename validation and explicit errors for unavailable metadata. |
+| REQ-006 | Include the activity type from `activityTypeDTO.typeKey` after the time prefix, with safe filename validation and explicit errors for unavailable metadata. |
 | REQ-007 | Add optional `--device-csv PATH`, mapping `metadataDTO.deviceMetaDataDTO.deviceVersionPk` to the CSV name as the first prefix, with `device_` as the unmatched-device prefix. |
 
 ## Current implementation and technical context
@@ -47,7 +51,7 @@ This plan and the original date-download plan are both saved under `new-features
 Python 3.12+; use standard-library datetime parsing, dataclasses, and `csv`.
 No new dependency, endpoint, or required batch-script argument is needed.
 The new optional CLI flag is specific to `activity-download-bydate`.
-If the search summary does not contain `metadataDTO.typekey`, use the existing
+If the search summary does not contain `activityTypeDTO.typeKey`, use the existing
 `client.get_activity(activity_id)` endpoint wrapper to obtain the activity JSON;
 this adds at most one details request per unique activity, not a new endpoint.
 
@@ -96,7 +100,7 @@ or output-directory creation. No migration/transformation guidelines apply.
 7. Leave `activity-download ACTIVITY_ID`, its custom output/stdout behavior,
    interactive single-activity downloads, and the batch destination folder
    layout unchanged. The batch inherits the new filenames without editing.
-8. Resolve `metadataDTO.typekey` for each unique activity before preflight or ZIP
+8. Resolve `activityTypeDTO.typeKey` for each unique activity before preflight or ZIP
    downloads. First inspect the search summary; if the field is absent, obtain
    the full activity JSON using `get_activity()`. Cache the resolved type by ID
    during this operation so overlapping search pages do not repeat detail calls.
@@ -142,33 +146,33 @@ or output-directory creation. No migration/transformation guidelines apply.
 
 Requirements: REQ-001, REQ-002, REQ-004, REQ-006, REQ-007.
 
-- [ ] T001 [Plan:P1] In `src/garmin_personal_api/downloads.py`, introduce one private frozen dataclass holding the normalized ID, parsed local start datetime, validated activity-type key, and resolved device name, with a single computed filename property. Add strict timestamp/type/name parsers producing contextual `GarminPersonalApiError` failures.
-- [ ] T002 [Plan:P1] Rename `_discover_activity_ids()` to `_discover_activities()` in `src/garmin_personal_api/downloads.py` and update its callers/imports in `src/garmin_personal_api/cli.py` and `tests/test_downloads.py`. Return typed records, validate timestamps, and detect conflicting duplicate metadata while preserving pagination invariants.
-- [ ] T007 [Plan:P1] In `src/garmin_personal_api/downloads.py`, resolve the exact `metadataDTO.typekey` field from search records or the existing `client.get_activity()` wrapper when absent. Verify the response contract, validate metadata, reuse one resolved type per unique ID, and reject conflicting duplicate types before file output.
-- [ ] T008 [Plan:P1] In `src/garmin_personal_api/downloads.py`, add a strict two-column device CSV loader and resolve `metadataDTO.deviceMetaDataDTO.deviceVersionPk` against its normalized keys. Share cached activity details with type resolution, retain case-sensitive mapped names, and use the literal name component `device` when unmatched or when the option is omitted.
+- [x] T001 [Plan:P1] In `src/garmin_personal_api/downloads.py`, introduce one private frozen dataclass holding the normalized ID, parsed local start datetime, validated activity-type key, and resolved device name, with a single computed filename property. Add strict timestamp/type/name parsers producing contextual `GarminPersonalApiError` failures.
+- [x] T002 [Plan:P1] Rename `_discover_activity_ids()` to `_discover_activities()` in `src/garmin_personal_api/downloads.py` and update its callers/imports in `src/garmin_personal_api/cli.py` and `tests/test_downloads.py`. Return typed records, validate timestamps, and detect conflicting duplicate metadata while preserving pagination invariants.
+- [x] T007 [Plan:P1] In `src/garmin_personal_api/downloads.py`, resolve the approved `activityTypeDTO.typeKey` field from search records or the existing `client.get_activity()` wrapper when absent. Verify the response contract, validate metadata, reuse one resolved type per unique ID, and reject conflicting duplicate types before file output.
+- [x] T008 [Plan:P1] In `src/garmin_personal_api/downloads.py`, add a strict two-column device CSV loader and resolve `metadataDTO.deviceMetaDataDTO.deviceVersionPk` against its normalized keys. Share cached activity details with type resolution, retain case-sensitive mapped names, and use the literal name component `device` when unmatched or when the option is omitted.
 
 ### P2: Wire the shared filename into preflight and download
 
 Requirements: REQ-001, REQ-003, REQ-004, REQ-006, REQ-007.
 
-- [ ] T003 [Plan:P2] Update `_download_activity_files()` in `src/garmin_personal_api/downloads.py` to consume typed activity records, call `download_activity()` with the record's ID, and save using its computed filename; retain sequential byte handling and contextual errors.
-- [ ] T004 [Plan:P2] Update the date-download branch in `src/garmin_personal_api/cli.py` to use the same record filename for every preflight destination. Keep saved-path reporting, atomic publication, counts, exit codes, and empty-result behavior unchanged.
-- [ ] T009 [Plan:P2] In `src/garmin_personal_api/cli.py`, register optional `--device-csv PATH` only on the date-download parser, load/validate the mapping before authentication, and pass it to discovery. Report explicit file/content errors using existing CLI error handling without token acquisition or network calls.
+- [x] T003 [Plan:P2] Update `_download_activity_files()` in `src/garmin_personal_api/downloads.py` to consume typed activity records, call `download_activity()` with the record's ID, and save using its computed filename; retain sequential byte handling and contextual errors.
+- [x] T004 [Plan:P2] Update the date-download branch in `src/garmin_personal_api/cli.py` to use the same record filename for every preflight destination. Keep saved-path reporting, atomic publication, counts, exit codes, and empty-result behavior unchanged.
+- [x] T009 [Plan:P2] In `src/garmin_personal_api/cli.py`, register optional `--device-csv PATH` only on the date-download parser, load/validate the mapping before authentication, and pass it to discovery. Report explicit file/content errors using existing CLI error handling without token acquisition or network calls.
 
 ### P3: Document and validate the naming contract
 
 Requirements: REQ-001 through REQ-007.
 
-- [ ] T005 [Plan:P3] Update `README.md` date-download examples and filename documentation, including local time, activity type, fractional-second truncation, missing metadata errors, additional details requests when needed, and coexistence with old unprefixed or time-only-prefixed ZIPs. Keep the existing single-download naming documentation unchanged.
-- [ ] T006 [Plan:P3] Validate the acceptance criteria below using existing tooling; update fixtures/assertions in `tests/test_downloads.py`, `tests/test_download_bydate.py`, and directly affected `tests/test_cli.py` cases to carry representative local timestamps and `metadataDTO.typekey` values. Retain all existing error-path and compatibility coverage.
-- [ ] T010 [Plan:P3] Extend `README.md` and the existing download/CLI tests with `--device-csv`, semicolon/comma examples, exact device metadata path, name preservation, malformed/unreadable file errors, cached details reuse, and unmatched/omitted-file fallback cases. Use synthetic CSV fixtures; do not commit the user's external mapping file.
+- [x] T005 [Plan:P3] Update `README.md` date-download examples and filename documentation, including local time, activity type, fractional-second truncation, missing metadata errors, additional details requests when needed, and coexistence with old unprefixed or time-only-prefixed ZIPs. Keep the existing single-download naming documentation unchanged.
+- [x] T006 [Plan:P3] Validate the acceptance criteria below using existing tooling; update fixtures/assertions in `tests/test_downloads.py`, `tests/test_download_bydate.py`, and directly affected `tests/test_cli.py` cases to carry representative local timestamps and `activityTypeDTO.typeKey` values. Retain all existing error-path and compatibility coverage.
+- [x] T010 [Plan:P3] Extend `README.md` and the existing download/CLI tests with `--device-csv`, semicolon/comma examples, exact device metadata path, name preservation, malformed/unreadable file errors, cached details reuse, and unmatched/omitted-file fallback cases. Use synthetic CSV fixtures; do not commit the user's external mapping file.
 
 Dependencies: P2 depends on P1; P3 validates P1/P2. Do not retain an unused
 ID-only discovery wrapper or introduce a second filename formatter.
 
 ## Acceptance criteria and validation
 
-- `startTimeLocal = "2026-08-24 08:05:09"`, `metadataDTO.typekey = "walking"`,
+- `startTimeLocal = "2026-08-24 08:05:09"`, `activityTypeDTO.typeKey = "walking"`,
   ID `123`, and device key `1021846` mapped to `FR970` yield exactly
   `FR970_08-05-09_walking_activity-123.zip`.
 - Device key `1022202` mapped to `edge840` preserves that exact lowercase name.
@@ -217,9 +221,12 @@ It has semicolon-separated `key;name` headers and two valid entries:
 fallback to `device_` passed using Python's standard-library CSV reader.
 The input file was not modified or copied into the repository.
 
-Apart from that explicitly requested CSV read check, no implementation,
-installation updates, real-server calls, commits, or backup synchronization
-are part of creating this plan.
+The implemented CSV loader was also checked read-only against the supplied
+file: both expected lookups and the unmatched-key fallback passed.
+
+Implementation was authorized separately after planning. No installation
+update, real-server call, commit, or backup synchronization was performed
+as part of this implementation.
 
 ## Requirement mapping
 
@@ -233,4 +240,21 @@ are part of creating this plan.
 | REQ-006 | P1, P2, P3 | Exact metadata field resolution, safe type validation, shared filename and request-count checks |
 | REQ-007 | P1, P2, P3 | Optional CSV parser, device-key lookup, shared details cache, fallback and filename checks |
 
-Seven requirements mapped to ten tasks. Implementation has not started.
+Seven requirements mapped to ten completed tasks.
+
+## Implementation validation
+
+- Focused filename, CSV, metadata, pagination, and CLI tests: 183 passed.
+- Full regression suite: 392 passed, 8 failed, 2 skipped. The failures match
+  the documented Windows baseline: symlink privileges, six timestamp-zero
+  refresh/key-source tests, and an escaped filesystem-path assertion.
+  The two skips are POSIX permission-mode tests.
+- Ruff passed for both changed application modules and all three changed
+  test modules. Pyright reported zero errors for the application changes.
+- Pylance syntax checks passed for both application modules; resolved
+  discovery and download-iterator call sites are signature-compatible.
+- The production CSV loader read the supplied external file successfully;
+  mapped names and the unmatched-key fallback were verified without modifying it.
+- The 45-activity batch preserves ZIP bytes and pagination offsets.
+  Exact filenames, collision preflight, forced/racing writes, partial failures,
+  detail-request caching, and unchanged single-activity behavior are covered.

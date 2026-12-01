@@ -319,6 +319,7 @@ def test_download_bydate_parser_defaults_and_options(calendar_date: str) -> None
     assert args.date == calendar_date
     assert args.output == Path(".")
     assert args.force is False
+    assert args.device_csv is None
     assert not hasattr(args, "activity_id")
 
     args = cli.build_parser().parse_args([*argv, "-o", "downloads", "--force"])
@@ -326,6 +327,8 @@ def test_download_bydate_parser_defaults_and_options(calendar_date: str) -> None
     assert args.force is True
     args = cli.build_parser().parse_args([*argv, "--output", "another directory"])
     assert args.output == Path("another directory")
+    args = cli.build_parser().parse_args([*argv, "--device-csv", "device.csv"])
+    assert args.device_csv == Path("device.csv")
 
 
 @pytest.mark.parametrize(
