@@ -377,14 +377,14 @@ def test_download_bydate_help(
     assert raised.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
     assert "activity-download-bydate" in text
-    assert "not yet available" in text
+    assert "not yet available" not in text
     if argv[0] == "activity-download-bydate":
         for expected in ("--date", "YYYY-MM-DD", "--output", "directory", "--force"):
             assert expected in text
         assert "ACTIVITY_ID" not in text
 
 
-def test_download_bydate_routes_through_shared_session_without_claiming_success(
+def test_download_bydate_routes_through_shared_session(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -411,6 +411,13 @@ def test_download_bydate_routes_through_shared_session_without_claiming_success(
         def __exit__(self, *exc_info: object) -> None:
             events.append("exit")
 
+        def search_activities(self, **kwargs: Any) -> list[Any]:
+            assert kwargs == {
+                "start": 0, "limit": 20,
+                "start_date": "2026-08-24", "end_date": "2026-08-24",
+            }
+            return []
+
     def unexpected_endpoint_execution(*args: Any, **kwargs: Any) -> None:
         pytest.fail("The workflow must not execute a single-endpoint command")
 
@@ -427,13 +434,13 @@ def test_download_bydate_routes_through_shared_session_without_claiming_success(
             "activity-download-bydate", "--date", "2026-08-24",
             "-o", str(destination),
         ]
-    ) == 1
+    ) == 0
     assert tokens == [False]
     assert events == ["enter", "exit"]
     assert list(tmp_path.iterdir()) == []
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "Error: activity-download-bydate is not yet available" in captured.err
+    assert "No activities found for 2026-08-24." in captured.err
 
 
 def test_download_cli_file_options(

@@ -191,14 +191,27 @@ directory unless `-o PATH` is given, and doesn't replace an existing file
 unless you pass `--force`. Use `-o -` to write the ZIP bytes to stdout; the
 command refuses to write them to a terminal.
 
-`activity-download-bydate` currently has argument parsing, routing, and an
-internal date-filtered discovery helper; CLI integration and ZIP saving are
-not yet implemented. Its interface is
-`gc-personal activity-download-bydate --date YYYY-MM-DD [-o DIR] [--force]`.
-It requires an explicit valid date, defaults the output directory to the current
-directory, and rejects `-o -`. Valid invocations use the normal authentication
-path, then report that the operation is not yet available and exit with status
-`1` without downloading activities or creating ZIP files.
+`activity-download-bydate --date YYYY-MM-DD` downloads one `activity-ID.zip` per
+activity whose local start date matches the required date. It follows all search
+pages and downloads each unique activity once, using the existing search and
+download endpoints rather than a new API endpoint.
+
+```shell
+gc-personal activity-download-bydate --date 2026-08-24
+gc-personal activity-download-bydate --date 2026-08-24 -o .\downloads --force
+```
+
+The output directory defaults to the current directory; `-o DIR` selects another
+directory and creates missing parents when activities are found. Existing ZIPs
+are errors unless `--force` is given. All destinations are checked before any ZIP
+is downloaded, and atomic writes also protect against collisions during a run.
+`-o -` is not supported. ZIP bytes are saved unchanged, without extraction.
+
+Progress and the final count go to stderr; stdout stays empty. No matches is a
+successful result with an explicit message and no directory creation. On failure,
+the command exits with status `1`, reports the saved count, and stops without
+deleting completed ZIPs or retrying failed requests. `--quiet` suppresses request
+logs, not save/error messages.
 
 ### Interactive Mode
 

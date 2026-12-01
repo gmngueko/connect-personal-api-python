@@ -16,8 +16,11 @@
 
 import os
 import tempfile
+from collections.abc import Iterator, Sequence
 from datetime import date
 from pathlib import Path
+
+import requests
 
 from .client import GarminPersonalApiClient, JsonValue
 from .errors import GarminPersonalApiError
@@ -80,6 +83,27 @@ def _activity_search_records(payload: JsonValue, *, start: int) -> list[JsonValu
                     return records
                 break
     raise GarminPersonalApiError(f"Expected an activity list in search response at offset {start}")
+
+
+def _download_activity_files(
+    client: GarminPersonalApiClient,
+    activity_ids: Sequence[str],
+    directory: Path,
+    *,
+    overwrite: bool = False,
+) -> Iterator[tuple[Path, int]]:
+    """Download and publish one ZIP at a time from validated, unique IDs."""
+    for activity_id in activity_ids:
+        destination = directory / f"activity-{activity_id}.zip"
+        try:
+            content = client.download_activity(activity_id)
+            saved = save_download(content, destination, overwrite=overwrite)
+        except (GarminPersonalApiError, requests.RequestException, OSError) as exc:
+            raise GarminPersonalApiError(
+                f"Cannot download activity {activity_id} to {destination}: {exc}"
+            ) from exc
+        yield saved, len(content)
+        del content
 
 
 def save_download(content: bytes, destination: Path, *, overwrite: bool = False) -> Path:

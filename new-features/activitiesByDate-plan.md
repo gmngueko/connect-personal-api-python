@@ -9,12 +9,10 @@ on a date selected with `--date`:
 gc-personal activity-download-bydate --date 2026-08-24
 ```
 
-Implementation status: P1 and P2 are complete (command registration, argument
-validation, shared-session routing, and internal date-filtered ID discovery).
-P3-P4 remain pending. Until CLI integration and ZIP saving are implemented,
-valid CLI invocations authenticate and then fail explicitly with an
-unavailable-operation error; no activity requests or ZIP files are produced
-by the command yet.
+Implementation status: P1-P3 are complete. The CLI now discovers all matching
+activities, checks destinations, downloads each ZIP sequentially, and reports
+success or partial failure. P4 remains for final documentation/compatibility
+sign-off; current behavior is documented in the README.
 
 The user request is the feature specification. Additional behavior below is
 proposed explicitly so implementation does not need to invent defaults.
@@ -137,14 +135,31 @@ from the repository's normal Pyright scope, like the other test modules.
 
 Requirements: REQ-003, REQ-004, REQ-005, REQ-006.
 
-- [ ] T007 [Plan:P3] In `src/garmin_personal_api/downloads.py`, add an internal iterator that consumes the validated unique IDs and, one at a time, calls `client.download_activity()` followed by `save_download()`. Yield the saved path and byte count for CLI reporting; do not accumulate all ZIP bytes.
-- [ ] T008 [Plan:P3] In `src/garmin_personal_api/cli.py`, validate/create the destination directory and preflight known destination collisions before downloading, then consume the iterator. Keep `save_download()`'s overwrite protection authoritative for races and dangling symlinks.
-- [ ] T009 [Plan:P3] In `src/garmin_personal_api/cli.py`, print each saved file and a final count to stderr. Empty results print `No activities found for YYYY-MM-DD.` and exit `0` without creating a directory. Complete success exits `0`; API, network, malformed-response, or filesystem failures exit `1`.
-- [ ] T010 [Plan:P3] Preserve fail-fast behavior: stop at the first failure, identify the affected activity/path where applicable, report how many files were saved, and retain already completed ZIPs. Do not claim completion, silently skip errors, roll back completed files, or introduce automatic token refresh/retries.
+- [x] T007 [Plan:P3] In `src/garmin_personal_api/downloads.py`, add an internal iterator that consumes the validated unique IDs and, one at a time, calls `client.download_activity()` followed by `save_download()`. Yield the saved path and byte count for CLI reporting; do not accumulate all ZIP bytes.
+- [x] T008 [Plan:P3] In `src/garmin_personal_api/cli.py`, validate/create the destination directory and preflight known destination collisions before downloading, then consume the iterator. Keep `save_download()`'s overwrite protection authoritative for races and dangling symlinks.
+- [x] T009 [Plan:P3] In `src/garmin_personal_api/cli.py`, print each saved file and a final count to stderr. Empty results print `No activities found for YYYY-MM-DD.` and exit `0` without creating a directory. Complete success exits `0`; API, network, malformed-response, or filesystem failures exit `1`.
+- [x] T010 [Plan:P3] Preserve fail-fast behavior: stop at the first failure, identify the affected activity/path where applicable, report how many files were saved, and retain already completed ZIPs. Do not claim completion, silently skip errors, roll back completed files, or introduce automatic token refresh/retries.
 
 Successful file downloads leave stdout empty, matching `activity-download`.
 `--quiet` suppresses request logs, not save/error messages. Per-request timeout
 behavior remains unchanged; there is no new total-operation timeout.
+
+P3 verification:
+
+- Added 18 integration/iterator tests covering a 45-ZIP batch, default/nested
+  directories, empty results, overwrite preflight, `--force`, directory collisions,
+  authentication errors, malformed discovery, request-log suppression, HTTP and
+  network failures, write failures, concurrent collisions, and lazy consumption.
+- All 144 discovery/client/download integration tests and 120 CLI regression
+  cases pass. The 10 excluded CLI cases are the previously documented Windows
+  failures and their parameterized siblings; no existing test was weakened.
+- The dangling-symlink preflight test simulates `lstat` for portability; the
+  existing real-symlink test still requires Windows symlink privileges.
+- Ruff and changed-application Pyright checks pass.
+- A live CLI run saved all discovered ZIPs for a representative day, passed ZIP
+  integrity checks, and refused an unforced rerun without changing files.
+  Temporary downloads were deleted; credentials and activity details were not
+  printed. No remote data was modified.
 
 ### P4: Document and verify compatibility
 
@@ -209,4 +224,4 @@ repository's existing test tooling; this plan does not add a new test framework.
 | REQ-006 | P1, P3, P4 | Shared authenticated session and unchanged existing surfaces |
 
 All six requirements are covered by twelve implementation tasks. Proposed
-defaults are documented above; P1 and P2 have been implemented.
+defaults are documented above; P1-P3 have been implemented.

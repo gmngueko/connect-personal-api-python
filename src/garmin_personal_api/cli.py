@@ -46,7 +46,7 @@ from .constants import (
     DEFAULT_BEARER_TOKEN_CACHE_FILE,
     DEFAULT_TIMEOUT_SECONDS,
 )
-from .downloads import save_download
+from .downloads import _discover_activity_ids, _download_activity_files, save_download
 from .errors import GarminPersonalApiError
 from .interactive import (
     _route_logs_to_status,
@@ -111,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_command_arguments(subparser, spec)
     refresh_help = "Obtain and cache a new bearer token, replacing any cached token."
     subparsers.add_parser(TOKEN_REFRESH_COMMAND, help=refresh_help, description=refresh_help)
-    by_date_help = "Download original activity ZIPs for a calendar date (not yet available)."
+    by_date_help = "Download all original activity ZIPs for a calendar date."
     by_date_parser = subparsers.add_parser(
         ACTIVITY_DOWNLOAD_BY_DATE_COMMAND, help=by_date_help, description=by_date_help
     )
@@ -271,6 +271,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     interactive = args.command is None
     refresh_only = args.command == TOKEN_REFRESH_COMMAND
     download_by_date = args.command == ACTIVITY_DOWNLOAD_BY_DATE_COMMAND
+    saved_downloads = 0
     if interactive and not _ensure_interactive_dependency():
         return 1
     _configure_logging(quiet=args.quiet or interactive)
@@ -324,10 +325,39 @@ def main(argv: Sequence[str] | None = None) -> int:
                             refresh_token=refresh_token,
                         )
                     if download_by_date:
-                        raise GarminPersonalApiError(
-                            "activity-download-bydate is not yet available; "
-                            "ZIP saving is not implemented."
+                        directory = Path(args.output).expanduser()
+                        if (
+                            directory.exists() or directory.is_symlink()
+                        ) and not directory.is_dir():
+                            raise GarminPersonalApiError(
+                                f"Output path is not a directory: {directory}"
+                            )
+                        activity_ids = _discover_activity_ids(client, args.date)
+                        if not activity_ids:
+                            print(f"No activities found for {args.date}.", file=sys.stderr)
+                            return 0
+                        directory.mkdir(parents=True, exist_ok=True)
+                        for activity_id in activity_ids:
+                            destination = directory / f"activity-{activity_id}.zip"
+                            try:
+                                destination.lstat()
+                            except FileNotFoundError:
+                                continue
+                            if destination.is_dir() or not args.force:
+                                raise GarminPersonalApiError(
+                                    f"Output already exists: {destination}. "
+                                    "Choose another directory or allow overwrite of files."
+                                )
+                        for saved, size in _download_activity_files(
+                            client, activity_ids, directory, overwrite=args.force
+                        ):
+                            saved_downloads += 1
+                            print(f"Saved {saved} ({size} bytes)", file=sys.stderr)
+                        print(
+                            f"Downloaded {saved_downloads} ZIP files for {args.date}.",
+                            file=sys.stderr,
                         )
+                        return 0
                     result = _execute_command(client, args)
                     if download:
                         if not isinstance(result, bytes):
@@ -345,6 +375,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         return 0
     except (GarminPersonalApiError, requests.RequestException, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        if download_by_date:
+            print(f"Saved {saved_downloads} ZIP files before failure.", file=sys.stderr)
         return 1
 
     _print_json(result)
