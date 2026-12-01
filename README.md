@@ -94,6 +94,8 @@ gc-personal profile-settings
 
 # Pass the key directly (exposed to shell history and the process list).
 gc-personal --api-key 'your-personal-api-key' profile-settings
+
+gc-personal --api-key-file "C:\Users\gmngu\Documents\aFitness\Beddit\current\scripts\garmin-personnal\garmin-api-key.txt" profile-settings
 ```
 
 ### Python key sources
