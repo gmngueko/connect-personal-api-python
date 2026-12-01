@@ -174,11 +174,13 @@ gc-personal activity 123456789
 gc-personal activity-workouts 123456789
 gc-personal activity-download 123456789
 gc-personal activity-download 123456789 -o ./run.zip
+gc-personal activity-download-bydate --date 2026-08-24 -o .\downloads
 gc-personal refresh-token
 gc-personal --api-key-file /path/to/key --timeout 20 --quiet profile-settings
 ```
 
-Most date options default to today when omitted. Shared options such as `--api-key-file` and `--timeout` go before the command. Use
+Most date options default to today when omitted; `activity-download-bydate`
+requires an explicit `--date YYYY-MM-DD`. Shared options such as `--api-key-file` and `--timeout` go before the command. Use
 `--quiet` to suppress request logs for non-interactive commands; interactive
 status lines remain visible.
 
@@ -212,6 +214,11 @@ successful result with an explicit message and no directory creation. On failure
 the command exits with status `1`, reports the saved count, and stops without
 deleting completed ZIPs or retrying failed requests. `--quiet` suppresses request
 logs, not save/error messages.
+
+Missing or invalid dates (including impossible dates or formats other than
+`YYYY-MM-DD`) and `-o -` are rejected before authentication with exit status `2`.
+Success, including an empty result, returns `0`. The command is direct-CLI only;
+the interactive activity browser's single-activity download is unchanged.
 
 ### Interactive Mode
 

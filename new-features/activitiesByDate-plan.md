@@ -9,10 +9,10 @@ on a date selected with `--date`:
 gc-personal activity-download-bydate --date 2026-08-24
 ```
 
-Implementation status: P1-P3 are complete. The CLI now discovers all matching
+Implementation status: P1-P4 are complete. The CLI now discovers all matching
 activities, checks destinations, downloads each ZIP sequentially, and reports
-success or partial failure. P4 remains for final documentation/compatibility
-sign-off; current behavior is documented in the README.
+success or partial failure. Documentation and feature acceptance checks are
+complete, with the pre-existing Windows validation limits recorded below.
 
 The user request is the feature specification. Additional behavior below is
 proposed explicitly so implementation does not need to invent defaults.
@@ -165,8 +165,39 @@ P3 verification:
 
 Requirements: REQ-001 through REQ-006.
 
-- [ ] T011 [Plan:P4] Update `README.md` CLI examples and download documentation with required date syntax, directory output, pagination, filenames, overwrite behavior, empty results, and partial-failure semantics. Explain that this is a composite CLI command, not a new HTTP endpoint.
-- [ ] T012 [Plan:P4] Validate the acceptance checklist below with the existing HTTP doubles and CLI fixtures in `tests/test_cli.py` and `tests/helpers.py`; retain existing single-download, JSON-command, authentication, and interactive behavior. No real credentials or network access are required.
+- [x] T011 [Plan:P4] Update `README.md` CLI examples and download documentation with required date syntax, directory output, pagination, filenames, overwrite behavior, empty results, and partial-failure semantics. Explain that this is a composite CLI command, not a new HTTP endpoint.
+- [x] T012 [Plan:P4] Validate the acceptance checklist below with the existing HTTP doubles and CLI fixtures in `tests/test_cli.py` and `tests/helpers.py`; retain existing single-download, JSON-command, authentication, and interactive behavior. No real credentials or network access are required.
+
+### P4 acceptance evidence and validation limits
+
+| Acceptance area | Evidence |
+| --- | --- |
+| Command/help, required canonical date, no binary stdout | `test_cli.py` parser, help, and early-rejection cases |
+| 45 ZIPs and complete discovery before downloads | `test_batch_downloads_all_zips` checks exact filenames, bytes, offsets, filters, and call order |
+| Exact multiples, short/overlapping pages, unique IDs | `test_downloads.py` plus end-to-end batch tests for all three response shapes |
+| Repeated pages and malformed results | Discovery validation and CLI failure-before-download cases |
+| Empty result, default/nested directory | CLI success and no-directory-creation cases |
+| Existing files, force, directory/write failures | Preflight, overwrite, mkdir, write, and concurrent-collision cases |
+| Partial failure and authentication failure | Completed files preserved, saved count reported, no later ZIP requests |
+| stdout/stderr, quiet and normal request logs | Assertions cover package child loggers as well as root package logger |
+| Existing commands and interactive behavior | Full repository suite run; no application code changed in P4 |
+
+Added six final end-to-end cases and strengthened the existing quiet-log test.
+All 92 feature-specific cases pass. The full suite reports **301 passed,
+8 failed, 2 skipped**. The eight failures match the baseline recorded in P1:
+one real-symlink privilege failure, six Windows timestamp-zero failures in
+refresh/key-precedence tests, and one Windows escaped-path assertion failure.
+Both skips are existing POSIX-only file-mode checks.
+
+Repository-wide Ruff passes. Pyright passes for all feature application modules;
+the full repository check still reports four pre-existing `termios` / `tty`
+diagnostics in `interactive.py` on Windows. The portable dangling-symlink
+preflight simulation passes, but the existing real-symlink check cannot run
+successfully without the necessary Windows privilege.
+
+Feature acceptance is complete with these explicit baseline exceptions; this
+is not a claim that the entire repository suite is green. No unrelated fixes,
+new dependencies, real-server requests, or credential reads were needed in P4.
 
 Dependencies: P2 depends on the agreed command contract in P1; P3 depends on P1
 and P2; P4 follows completed integration. Do not change `client.py` or
@@ -174,7 +205,8 @@ and P2; P4 follows completed integration. Do not change `client.py` or
 
 ## Acceptance and validation checklist
 
-These are verification criteria for implementation, not changes made by this plan:
+These criteria are verified by the evidence above, subject to the stated
+platform limitations:
 
 - The exact command appears in top-level help; command help describes `--date`,
   directory output, and `--force`. No activity ID is required.
@@ -209,8 +241,8 @@ pyright
 pytest tests/test_cli.py tests/test_client.py
 ```
 
-The future implementation should exercise the new acceptance cases with the
-repository's existing test tooling; this plan does not add a new test framework.
+The acceptance cases use the repository's existing pytest tooling and HTTP
+doubles; no new test framework is added.
 
 ## Requirement mapping
 
@@ -224,4 +256,5 @@ repository's existing test tooling; this plan does not add a new test framework.
 | REQ-006 | P1, P3, P4 | Shared authenticated session and unchanged existing surfaces |
 
 All six requirements are covered by twelve implementation tasks. Proposed
-defaults are documented above; P1-P3 have been implemented.
+defaults are documented above; P1-P4 have been implemented and verified with the
+documented baseline exceptions.

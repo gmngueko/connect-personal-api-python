@@ -177,7 +177,7 @@ def test_batch_quiet_preserves_progress_without_request_logs(
 ) -> None:
     caplog.set_level(logging.INFO)
     assert _run(tmp_path) == 0
-    assert not [r for r in caplog.records if r.name == "garmin_personal_api"]
+    assert not [r for r in caplog.records if r.name.startswith("garmin_personal_api")]
     assert "Downloaded 45 ZIP files" in capsys.readouterr().err
 
 
@@ -245,3 +245,75 @@ def test_download_iterator_saves_only_as_consumed(
     assert not (tmp_path / "activity-2.zip").exists()
     assert len(batch_session.calls) == 1
     iterator.close()
+
+
+@pytest.mark.parametrize("envelope", [None, "activities", "activityList"])
+def test_batch_short_overlapping_pages_download_each_unique_id_once(
+    envelope: str | None, batch_session: StubSession, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages = iter([
+        [{"activityId": "001"}, {"activityId": 2}],
+        [{"activityId": "02"}, {"activityId": 3}],
+        [],
+    ])
+    original_response = batch_session._response_for
+
+    def response(url: str) -> requests.Response:
+        if "/search/" in url:
+            page = next(pages)
+            return make_response(page if envelope is None else {envelope: page})
+        return original_response(url)
+
+    monkeypatch.setattr(batch_session, "_response_for", response)
+    assert _run(tmp_path) == 0
+    assert {p.name for p in tmp_path.iterdir()} == {
+        "activity-1.zip", "activity-2.zip", "activity-3.zip",
+    }
+    assert [call[2]["params"]["start"] for call in batch_session.calls[:3]] == [0, 2, 4]
+    assert [call[1].rsplit("/", 1)[-1] for call in batch_session.calls[3:]] == ["1", "2", "3"]
+
+
+def test_batch_repeated_page_fails_before_downloads(
+    batch_session: StubSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        batch_session, "_response_for", lambda url: make_response([{"activityId": 1}])
+    )
+    assert _run(tmp_path / "absent") == 1
+    assert len(batch_session.calls) == 2
+    assert list(tmp_path.iterdir()) == []
+    assert "no progress" in capsys.readouterr().err
+
+
+def test_batch_exact_page_multiple_downloads_every_activity(
+    batch_session: StubSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_response = batch_session._response_for
+
+    def response(url: str) -> requests.Response:
+        if "/search/" in url and batch_session.calls[-1][2]["params"]["start"] == 40:
+            return make_response([])
+        return original_response(url)
+
+    monkeypatch.setattr(batch_session, "_response_for", response)
+    assert _run(tmp_path) == 0
+    assert len(list(tmp_path.iterdir())) == 40
+    assert [call[2]["params"]["start"] for call in batch_session.calls[:3]] == [0, 20, 40]
+    assert len(batch_session.calls) == 43
+
+
+def test_batch_request_logs_enabled_without_quiet(
+    batch_session: StubSession, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    assert cli.main([
+        "--api-key", "personal-key", "activity-download-bydate",
+        "--date", DAY, "-o", str(tmp_path),
+    ]) == 0
+    requests_logged = [
+        r for r in caplog.records
+        if r.name.startswith("garmin_personal_api") and r.getMessage().startswith("GET ")
+    ]
+    assert len(requests_logged) == len(batch_session.calls)
