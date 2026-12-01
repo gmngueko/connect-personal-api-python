@@ -191,6 +191,14 @@ directory unless `-o PATH` is given, and doesn't replace an existing file
 unless you pass `--force`. Use `-o -` to write the ZIP bytes to stdout; the
 command refuses to write them to a terminal.
 
+`activity-download-bydate` currently has argument parsing and routing only;
+activity discovery and ZIP saving are not yet implemented. Its interface is
+`gc-personal activity-download-bydate --date YYYY-MM-DD [-o DIR] [--force]`.
+It requires an explicit valid date, defaults the output directory to the current
+directory, and rejects `-o -`. Valid invocations use the normal authentication
+path, then report that the operation is not yet available and exit with status
+`1` without downloading activities or creating ZIP files.
+
 ### Interactive Mode
 
 Interactive mode is a demonstration and data-exploration tool. Run

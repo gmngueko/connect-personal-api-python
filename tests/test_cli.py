@@ -308,6 +308,134 @@ def download_client(monkeypatch: pytest.MonkeyPatch) -> GarminPersonalApiClient:
     return client
 
 
+@pytest.mark.parametrize("calendar_date", ["2026-08-24", "2024-02-29", "0001-01-01"])
+def test_download_bydate_parser_defaults_and_options(calendar_date: str) -> None:
+    from garmin_personal_api.commands import ACTIVITY_DOWNLOAD_BY_DATE_COMMAND, COMMANDS_BY_NAME
+
+    assert ACTIVITY_DOWNLOAD_BY_DATE_COMMAND == "activity-download-bydate"
+    assert ACTIVITY_DOWNLOAD_BY_DATE_COMMAND not in COMMANDS_BY_NAME
+    argv = [ACTIVITY_DOWNLOAD_BY_DATE_COMMAND, "--date", calendar_date]
+    args = cli.build_parser().parse_args(argv)
+    assert args.date == calendar_date
+    assert args.output == Path(".")
+    assert args.force is False
+    assert not hasattr(args, "activity_id")
+
+    args = cli.build_parser().parse_args([*argv, "-o", "downloads", "--force"])
+    assert args.output == Path("downloads")
+    assert args.force is True
+    args = cli.build_parser().parse_args([*argv, "--output", "another directory"])
+    assert args.output == Path("another directory")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [],
+        ["--date", ""],
+        ["--date", "2026-02-29"],
+        ["--date", "2026-04-31"],
+        ["--date", "0000-01-01"],
+        ["--date", "20260824"],
+        ["--date", "2026-W35-1"],
+        ["--date", "2026-8-24"],
+        ["--date", "2026-08-24T00:00:00"],
+        ["--date", " 2026-08-24"],
+        ["--date", "2026-08-24", "-o", "-"],
+        ["--date", "2026-08-24", "--output", "-"],
+    ],
+)
+def test_download_bydate_rejects_invalid_arguments_before_authentication(
+    options: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def unexpected_key_resolution(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Invalid arguments must be rejected before key resolution")
+
+    monkeypatch.setattr(cli, "resolve_api_key", unexpected_key_resolution)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["activity-download-bydate", *options])
+    assert raised.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    if not options:
+        assert "--date" in captured.err
+        assert "required" in captured.err
+    elif options[-1] == "-":
+        assert "stdout" in captured.err
+    else:
+        assert "YYYY-MM-DD" in captured.err
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["activity-download-bydate", "--help"]])
+def test_download_bydate_help(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        cli.build_parser().parse_args(argv)
+    assert raised.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "activity-download-bydate" in text
+    assert "not yet available" in text
+    if argv[0] == "activity-download-bydate":
+        for expected in ("--date", "YYYY-MM-DD", "--output", "directory", "--force"):
+            assert expected in text
+        assert "ACTIVITY_ID" not in text
+
+
+def test_download_bydate_routes_through_shared_session_without_claiming_success(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    tokens: list[bool] = []
+    events: list[str] = []
+    stub_authenticator = _stub_authenticator(tokens)
+    cache_file = tmp_path / "cache.json"
+    destination = tmp_path / "downloads"
+
+    def make_authenticator(**kwargs: Any) -> Any:
+        assert kwargs == {"timeout": 17, "bearer_token_cache_file": cache_file}
+        return stub_authenticator(**kwargs)
+
+    class StubClient:
+        def __init__(self, bearer_token: str, **kwargs: Any) -> None:
+            assert bearer_token == "token-1"
+            assert kwargs == {"timeout": 17}
+
+        def __enter__(self) -> StubClient:
+            events.append("enter")
+            return self
+
+        def __exit__(self, *exc_info: object) -> None:
+            events.append("exit")
+
+    def unexpected_endpoint_execution(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("The workflow must not execute a single-endpoint command")
+
+    monkeypatch.setattr(cli, "PersonalApiAuthenticator", make_authenticator)
+    monkeypatch.setattr(cli, "GarminPersonalApiClient", StubClient)
+    monkeypatch.setattr(cli, "_execute_command", unexpected_endpoint_execution)
+
+    assert cli.main(
+        [
+            "--api-key", "personal-key",
+            "--bearer-token-cache-file", str(cache_file),
+            "--timeout", "17",
+            "--quiet",
+            "activity-download-bydate", "--date", "2026-08-24",
+            "-o", str(destination),
+        ]
+    ) == 1
+    assert tokens == [False]
+    assert events == ["enter", "exit"]
+    assert list(tmp_path.iterdir()) == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Error: activity-download-bydate is not yet available" in captured.err
+
+
 def test_download_cli_file_options(
     download_client: GarminPersonalApiClient,
     monkeypatch: pytest.MonkeyPatch,

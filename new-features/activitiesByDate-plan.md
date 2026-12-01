@@ -9,7 +9,10 @@ on a date selected with `--date`:
 gc-personal activity-download-bydate --date 2026-08-24
 ```
 
-This document is a plan only. No application changes are included.
+Implementation status: P1 is complete (command registration, argument validation,
+and shared-session routing). P2-P4 remain pending. Until discovery and ZIP saving
+are implemented, valid invocations authenticate and then fail explicitly with an
+unavailable-operation error; no activity requests or output files are produced.
 
 The user request is the feature specification. Additional behavior below is
 proposed explicitly so implementation does not need to invent defaults.
@@ -80,9 +83,20 @@ for this additive CLI workflow.
 
 Requirements: REQ-001, REQ-004, REQ-006.
 
-- [ ] T001 [Plan:P1] In `src/garmin_personal_api/commands.py`, define a workflow command-name constant alongside `TOKEN_REFRESH_COMMAND`; do not add a misleading endpoint `CommandSpec`.
-- [ ] T002 [Plan:P1] In `src/garmin_personal_api/cli.py`, register a dedicated subparser with required `--date`, directory-valued `-o` / `--output`, and `--force`. Add command-local strict date validation and reject `-o -` before authentication.
-- [ ] T003 [Plan:P1] Update `src/garmin_personal_api/cli.py` routing so the workflow is recognized before any `COMMANDS_BY_NAME` lookup. Keep it out of the existing single-ZIP and JSON result branches, while sharing key resolution, token acquisition, client lifetime, timeout, and error handling.
+- [x] T001 [Plan:P1] In `src/garmin_personal_api/commands.py`, define a workflow command-name constant alongside `TOKEN_REFRESH_COMMAND`; do not add a misleading endpoint `CommandSpec`.
+- [x] T002 [Plan:P1] In `src/garmin_personal_api/cli.py`, register a dedicated subparser with required `--date`, directory-valued `-o` / `--output`, and `--force`. Add command-local strict date validation and reject `-o -` before authentication.
+- [x] T003 [Plan:P1] Update `src/garmin_personal_api/cli.py` routing so the workflow is recognized before any `COMMANDS_BY_NAME` lookup. Keep it out of the existing single-ZIP and JSON result branches, while sharing key resolution, token acquisition, client lifetime, timeout, and error handling.
+
+P1 validation:
+
+- All 18 new parser/help/routing cases pass in `tests/test_cli.py`.
+- CLI regression checks: 122 passed and 8 failed in total. The same 8 failures
+  reproduce with the unchanged HEAD CLI on Windows (symlink privileges,
+  timestamp-zero conversion, and path escaping in a filesystem-error assertion).
+- Ruff passes for the changed Python files. Pyright passes for the changed
+  application modules; the repository-wide check reports 4 existing Windows
+  `termios` / `tty` diagnostics in the unchanged `interactive.py`.
+- No pagination or ZIP-saving workflow has been implemented.
 
 ### P2: Discover every matching activity
 
@@ -178,4 +192,4 @@ repository's existing test tooling; this plan does not add a new test framework.
 | REQ-006 | P1, P3, P4 | Shared authenticated session and unchanged existing surfaces |
 
 All six requirements are covered by twelve implementation tasks. Proposed
-defaults are documented above; no application code has been implemented.
+defaults are documented above; only P1 has been implemented.

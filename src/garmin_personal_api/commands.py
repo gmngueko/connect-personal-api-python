@@ -28,6 +28,7 @@ InputKind = Literal[
 ]
 # Shared by the CLI subcommand and the interactive menu action; not a data command.
 TOKEN_REFRESH_COMMAND = "refresh-token"
+ACTIVITY_DOWNLOAD_BY_DATE_COMMAND = "activity-download-bydate"
 
 
 @dataclass(frozen=True)

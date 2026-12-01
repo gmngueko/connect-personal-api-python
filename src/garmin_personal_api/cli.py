@@ -34,7 +34,13 @@ from . import __version__
 from .api_keys import resolve_api_key
 from .auth import PersonalApiAuthenticator
 from .client import GarminPersonalApiClient
-from .commands import COMMANDS, COMMANDS_BY_NAME, TOKEN_REFRESH_COMMAND, CommandSpec
+from .commands import (
+    ACTIVITY_DOWNLOAD_BY_DATE_COMMAND,
+    COMMANDS,
+    COMMANDS_BY_NAME,
+    TOKEN_REFRESH_COMMAND,
+    CommandSpec,
+)
 from .constants import (
     DEFAULT_API_KEY_FILE,
     DEFAULT_BEARER_TOKEN_CACHE_FILE,
@@ -105,7 +111,48 @@ def build_parser() -> argparse.ArgumentParser:
         _add_command_arguments(subparser, spec)
     refresh_help = "Obtain and cache a new bearer token, replacing any cached token."
     subparsers.add_parser(TOKEN_REFRESH_COMMAND, help=refresh_help, description=refresh_help)
+    by_date_help = "Download original activity ZIPs for a calendar date (not yet available)."
+    by_date_parser = subparsers.add_parser(
+        ACTIVITY_DOWNLOAD_BY_DATE_COMMAND, help=by_date_help, description=by_date_help
+    )
+    by_date_parser.add_argument(
+        "--date",
+        required=True,
+        type=_download_date,
+        metavar="DATE",
+        help="Required calendar date in YYYY-MM-DD format.",
+    )
+    by_date_parser.add_argument(
+        "-o",
+        "--output",
+        type=_download_directory,
+        default=Path("."),
+        metavar="DIR",
+        help="Output directory for activity-ID.zip files (default: current directory).",
+    )
+    by_date_parser.add_argument(
+        "--force", action="store_true", help="Replace existing activity ZIP files."
+    )
     return parser
+
+
+def _download_date(value: str) -> str:
+    message = "Date must be a valid calendar date in YYYY-MM-DD format."
+    try:
+        canonical = date.fromisoformat(value).isoformat()
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(message) from exc
+    if value != canonical:
+        raise argparse.ArgumentTypeError(message)
+    return canonical
+
+
+def _download_directory(value: str) -> Path:
+    if value == "-":
+        raise argparse.ArgumentTypeError(
+            "Multiple ZIP files cannot be written to stdout; choose an output directory."
+        )
+    return Path(value)
 
 
 def _add_command_arguments(
@@ -223,6 +270,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     interactive = args.command is None
     refresh_only = args.command == TOKEN_REFRESH_COMMAND
+    download_by_date = args.command == ACTIVITY_DOWNLOAD_BY_DATE_COMMAND
     if interactive and not _ensure_interactive_dependency():
         return 1
     _configure_logging(quiet=args.quiet or interactive)
@@ -232,6 +280,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         download = (
             not interactive
             and not refresh_only
+            and not download_by_date
             and COMMANDS_BY_NAME[args.command].output_kind == "download"
         )
         if download and args.output == "-" and sys.stdout.isatty():
@@ -273,6 +322,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                             color=color,
                             show_header=False,
                             refresh_token=refresh_token,
+                        )
+                    if download_by_date:
+                        raise GarminPersonalApiError(
+                            "activity-download-bydate is not yet available; "
+                            "activity discovery and ZIP saving are not implemented."
                         )
                     result = _execute_command(client, args)
                     if download:
